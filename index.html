@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ImagePull Pro — Scrape · Download</title>
+  <meta name="description" content="Paste a product page URL, scrape all product images, and download them instantly." />
+
+  <!-- Google Fonts — IBM Plex Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ─── Reset & Tokens ────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0e0e0e;
+      --surface:  #161616;
+      --border:   #2a2a2a;
+      --text:     #e8e8e8;
+      --muted:    #888888;
+      --accent:   #f5a623;
+      --accent-dim: #c4841a;
+      --red:      #e74c3c;
+      --green:    #27ae60;
+      --font:     'IBM Plex Mono', monospace;
+    }
+
+    html { font-size: 14px; }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ─── Scanline overlay for industrial feel ──────────────────────── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.03) 2px,
+        rgba(0,0,0,0.03) 4px
+      );
+    }
+
+    /* ─── Container ─────────────────────────────────────────────────── */
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* ─── Header ────────────────────────────────────────────────────── */
+    .header {
+      border-bottom: 1px solid var(--border);
+      padding: 20px 0;
+    }
+
+    .header .container {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .header__title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      color: var(--accent);
+    }
+
+    .header__tagline {
+      font-size: 0.85rem;
+      color: var(--muted);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    /* ─── Input Row ─────────────────────────────────────────────────── */
+    .input-row {
+      padding: 24px 0 16px;
+      display: flex;
+      gap: 0;
+    }
+
+    .input-row__field {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-right: none;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 0.95rem;
+      padding: 14px 18px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .input-row__field::placeholder {
+      color: var(--muted);
+    }
+
+    .input-row__field:focus {
+      border-color: var(--accent);
+    }
+
+    .input-row__btn {
+      background: var(--accent);
+      color: var(--bg);
+      border: 1px solid var(--accent);
+      font-family: var(--font);
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 14px 28px;
+      cursor: pointer;
+      white-space: nowrap;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .input-row__btn:hover {
+      background: var(--accent-dim);
+    }
+
+    .input-row__btn:active {
+      transform: scale(0.97);
+    }
+
+    .input-row__btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* ─── Status Bar ────────────────────────────────────────────────── */
+    .status-bar {
+      padding: 8px 0;
+      min-height: 36px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status-bar--error {
+      color: var(--red);
+    }
+
+    .status-bar__spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* ─── Progress Bar ──────────────────────────────────────────────── */
+    .progress-wrap {
+      height: 3px;
+      background: var(--border);
+      margin-bottom: 24px;
+      overflow: hidden;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+
+    .progress-wrap--active {
+      opacity: 1;
+    }
+
+    .progress-wrap__fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+
+    /* ─── Image Grid ────────────────────────────────────────────────── */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      padding-bottom: 32px;
+    }
+
+    @media (max-width: 1024px) {
+      .grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    /* ─── Card ──────────────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+
+    .card:hover {
+      border-color: var(--accent);
+    }
+
+    .card__img-wrap {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #111;
+    }
+
+    .card__img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .card__footer {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .card__index {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .card__dl-btn {
+      background: transparent;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-family: var(--font);
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 5px 12px;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .card__dl-btn:hover {
+      background: var(--accent);
+      color: var(--bg);
+    }
+
+    /* ─── Broken Card ───────────────────────────────────────────────── */
+    .card--broken .card__img-wrap {
+      flex-direction: column;
+      gap: 8px;
+      padding: 20px;
+    }
+
+    .card--broken .card__img-wrap .broken-icon {
+      font-size: 2rem;
+      opacity: 0.3;
+    }
+
+    .card--broken .card__img-wrap .broken-url {
+      font-size: 0.6rem;
+      color: var(--muted);
+      word-break: break-all;
+      text-align: center;
+      max-height: 60px;
+      overflow: hidden;
+    }
+
+    /* ─── Bulk Bar ──────────────────────────────────────────────────── */
+    .bulk-bar {
+      padding: 16px 0 40px;
+      display: none;
+    }
+
+    .bulk-bar--visible {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+
+    .bulk-bar__btn {
+      background: var(--accent);
+      color: var(--bg);
+      border: none;
+      font-family: var(--font);
+      font-size: 0.9rem;
+      font-weight: 700;
+      padding: 14px 36px;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .bulk-bar__btn:hover {
+      background: var(--accent-dim);
+    }
+
+    .bulk-bar__btn:active {
+      transform: scale(0.97);
+    }
+
+    .bulk-bar__btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .bulk-bar__count {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    /* ─── Empty state ───────────────────────────────────────────────── */
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      display: none;
+    }
+
+    .empty-state--visible {
+      display: block;
+    }
+
+    .empty-state__icon {
+      font-size: 3rem;
+      margin-bottom: 12px;
+      opacity: 0.3;
+    }
+
+    /* ─── Footer ────────────────────────────────────────────────────── */
+    .footer {
+      border-top: 1px solid var(--border);
+      padding: 16px 0;
+      text-align: center;
+      font-size: 0.7rem;
+      color: var(--muted);
+      letter-spacing: 0.5px;
+    }
+
+    /* ─── Entrance animation ────────────────────────────────────────── */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .card {
+      animation: fadeUp 0.4s ease both;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ═══ Header ═══ -->
+  <header class="header">
+    <div class="container">
+      <h1 class="header__title">ImagePull Pro</h1>
+      <span class="header__tagline">Scrape → Download</span>
+    </div>
+  </header>
+
+  <!-- ═══ Main ═══ -->
+  <main class="container">
+
+    <!-- Input -->
+    <div class="input-row">
+      <input
+        type="url"
+        id="urlInput"
+        class="input-row__field"
+        placeholder="Paste product page URL…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button id="pullBtn" class="input-row__btn">Pull Images</button>
+    </div>
+
+    <!-- Status -->
+    <div class="status-bar" id="statusBar"></div>
+
+    <!-- Progress -->
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-wrap__fill" id="progressFill"></div>
+    </div>
+
+    <!-- Grid -->
+    <div class="grid" id="imageGrid"></div>
+
+    <!-- Empty state -->
+    <div class="empty-state" id="emptyState">
+      <div class="empty-state__icon">📭</div>
+      No product images found on this page.
+    </div>
+
+    <!-- Bulk download -->
+    <div class="bulk-bar" id="bulkBar">
+      <button id="downloadAllBtn" class="bulk-bar__btn">Download All</button>
+      <span class="bulk-bar__count" id="bulkCount"></span>
+    </div>
+
+  </main>
+
+  <!-- ═══ Footer ═══ -->
+  <footer class="footer">
+    <div class="container">
+      ImagePull Pro &mdash; fast product image scraper &middot; no API keys required
+    </div>
+  </footer>
+
+  <!-- No external JS dependencies needed -->
+
+  <script>
+  (() => {
+    'use strict';
+
+    // ─── DOM refs ──────────────────────────────────────────────────
+    const urlInput   = document.getElementById('urlInput');
+    const pullBtn    = document.getElementById('pullBtn');
+    const statusBar  = document.getElementById('statusBar');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressFill = document.getElementById('progressFill');
+    const imageGrid  = document.getElementById('imageGrid');
+    const emptyState = document.getElementById('emptyState');
+    const bulkBar    = document.getElementById('bulkBar');
+    const downloadAllBtn = document.getElementById('downloadAllBtn');
+    const bulkCount  = document.getElementById('bulkCount');
+
+    const API_BASE = window.location.origin;
+
+    // Store loaded image blobs for ZIP download
+    let loadedImages = [];
+
+    // ─── Status helpers ────────────────────────────────────────────
+    function setStatus(msg, isError = false, showSpinner = false) {
+      statusBar.className = 'status-bar' + (isError ? ' status-bar--error' : '');
+      statusBar.innerHTML =
+        (showSpinner ? '<div class="status-bar__spinner"></div>' : '') +
+        `<span>${msg}</span>`;
+    }
+
+    function setProgress(pct) {
+      progressWrap.classList.toggle('progress-wrap--active', pct > 0 && pct < 100);
+      progressFill.style.width = pct + '%';
+    }
+
+    function resetUI() {
+      imageGrid.innerHTML = '';
+      emptyState.classList.remove('empty-state--visible');
+      bulkBar.classList.remove('bulk-bar--visible');
+      loadedImages = [];
+      setProgress(0);
+    }
+
+    // ─── Download a single blob ────────────────────────────────────
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    // ─── Get file extension from content-type or URL ───────────────
+    function getExtension(url, contentType) {
+      if (contentType) {
+        if (contentType.includes('png')) return '.png';
+        if (contentType.includes('webp')) return '.webp';
+        if (contentType.includes('gif')) return '.gif';
+        if (contentType.includes('svg')) return '.svg';
+      }
+      const path = new URL(url).pathname.toLowerCase();
+      if (path.endsWith('.png')) return '.png';
+      if (path.endsWith('.webp')) return '.webp';
+      if (path.endsWith('.gif')) return '.gif';
+      return '.jpg';
+    }
+
+    // ─── Create an image card ──────────────────────────────────────
+    function createCard(index, imgSrc, blob, filename) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.animationDelay = `${index * 0.06}s`;
+
+      const imgWrap = document.createElement('div');
+      imgWrap.className = 'card__img-wrap';
+
+      const displayImg = document.createElement('img');
+      displayImg.src = imgSrc;
+      displayImg.alt = `Product image ${index + 1}`;
+      displayImg.loading = 'lazy';
+      imgWrap.appendChild(displayImg);
+
+      const footer = document.createElement('div');
+      footer.className = 'card__footer';
+
+      const idx = document.createElement('span');
+      idx.className = 'card__index';
+      idx.textContent = `#${index + 1}`;
+
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'card__dl-btn';
+      dlBtn.textContent = 'Download';
+      dlBtn.addEventListener('click', () => downloadBlob(blob, filename));
+
+      footer.appendChild(idx);
+      footer.appendChild(dlBtn);
+
+      card.appendChild(imgWrap);
+      card.appendChild(footer);
+
+      return card;
+    }
+
+    // ─── Create a broken card ──────────────────────────────────────
+    function createBrokenCard(index, originalUrl) {
+      const card = document.createElement('div');
+      card.className = 'card card--broken';
+      card.style.animationDelay = `${index * 0.06}s`;
+
+      const imgWrap = document.createElement('div');
+      imgWrap.className = 'card__img-wrap';
+      imgWrap.innerHTML = `
+        <span class="broken-icon">✕</span>
+        <span class="broken-url">${originalUrl}</span>
+      `;
+
+      const footer = document.createElement('div');
+      footer.className = 'card__footer';
+
+      const idx = document.createElement('span');
+      idx.className = 'card__index';
+      idx.textContent = `#${index + 1}`;
+
+      footer.appendChild(idx);
+      card.appendChild(imgWrap);
+      card.appendChild(footer);
+
+      return card;
+    }
+
+    // ─── Main pipeline ─────────────────────────────────────────────
+    async function run() {
+      const url = urlInput.value.trim();
+      if (!url) { urlInput.focus(); return; }
+
+      resetUI();
+      pullBtn.disabled = true;
+
+      // Step 1 — Scrape
+      setStatus('Scraping page…', false, true);
+
+      let images;
+      try {
+        const resp = await fetch(`${API_BASE}/scrape`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'Scrape failed');
+        images = data.images;
+      } catch (err) {
+        setStatus(err.message || 'Could not scrape this URL. The site may block scraping.', true);
+        pullBtn.disabled = false;
+        return;
+      }
+
+      if (!images || images.length === 0) {
+        setStatus('No product images found on this page.', true);
+        emptyState.classList.add('empty-state--visible');
+        pullBtn.disabled = false;
+        return;
+      }
+
+      setStatus(`Found ${images.length} image${images.length > 1 ? 's' : ''}. Loading…`, false, true);
+
+      // Step 2 — Load each image via proxy and display
+      for (let i = 0; i < images.length; i++) {
+        const imgUrl = images[i];
+        const progress = ((i + 1) / images.length) * 100;
+
+        setStatus(`Loading image ${i + 1} of ${images.length}…`, false, true);
+        setProgress(progress);
+
+        try {
+          const proxyUrl = `${API_BASE}/proxy?url=${encodeURIComponent(imgUrl)}`;
+          const resp = await fetch(proxyUrl);
+          if (!resp.ok) throw new Error('Proxy fetch failed');
+
+          const contentType = resp.headers.get('content-type') || '';
+          const blob = await resp.blob();
+          const ext = getExtension(imgUrl, contentType);
+          const filename = `product-image-${i + 1}${ext}`;
+
+          const objectUrl = URL.createObjectURL(blob);
+
+          const card = createCard(i, objectUrl, blob, filename);
+          imageGrid.appendChild(card);
+
+          loadedImages.push({ blob, filename, index: i });
+        } catch {
+          const card = createBrokenCard(i, imgUrl);
+          imageGrid.appendChild(card);
+        }
+      }
+
+      setProgress(100);
+      setTimeout(() => setProgress(0), 600);
+
+      const readyCount = loadedImages.length;
+      setStatus(`Done — ${readyCount} image${readyCount !== 1 ? 's' : ''} ready`);
+
+      // Show bulk bar
+      if (readyCount > 0) {
+        bulkBar.classList.add('bulk-bar--visible');
+        bulkCount.textContent = `${readyCount} file${readyCount !== 1 ? 's' : ''}`;
+      }
+
+      pullBtn.disabled = false;
+    }
+
+    // ─── Download all images individually ───────────────────────────
+    async function downloadAll() {
+      if (loadedImages.length === 0) return;
+
+      downloadAllBtn.disabled = true;
+      downloadAllBtn.textContent = 'Downloading…';
+
+      for (let i = 0; i < loadedImages.length; i++) {
+        const { blob, filename } = loadedImages[i];
+        downloadBlob(blob, filename);
+        // Small delay between downloads so the browser doesn't block them
+        if (i < loadedImages.length - 1) {
+          await new Promise(r => setTimeout(r, 300));
+        }
+      }
+
+      downloadAllBtn.disabled = false;
+      downloadAllBtn.textContent = 'Download All';
+    }
+
+    // ─── Event listeners ───────────────────────────────────────────
+    pullBtn.addEventListener('click', run);
+
+    urlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') run();
+    });
+
+    downloadAllBtn.addEventListener('click', downloadAll);
+  })();
+  </script>
+
+</body>
+</html>
